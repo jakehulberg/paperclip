@@ -12,7 +12,9 @@ export const kubernetesProviderConfigSchema = z
     namespacePrefix: z.string().regex(/^[a-z0-9-]{1,32}$/).default("paperclip-"),
     companySlug: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
 
-    imageRegistry: z.string().url().optional(),
+    // "<host>/<org>", e.g. "ghcr.io/acme": resolveImage swaps it in for the default
+    // image's host and org, so a URL with a scheme would yield an invalid image.
+    imageRegistry: z.string().regex(/^[a-z0-9.-]+(:[0-9]+)?(\/[a-z0-9._-]+)+$/, "Expected <host>/<org>").optional(),
     imageAllowList: z.array(z.string()).default([]),
     imagePullSecrets: z.array(z.string()).default([]),
 
