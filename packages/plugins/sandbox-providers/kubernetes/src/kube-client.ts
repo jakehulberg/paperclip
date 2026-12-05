@@ -16,6 +16,11 @@ export interface CreateKubeConfigInput {
 export function createKubeConfig(input: CreateKubeConfigInput): KubeConfig {
   const kc = new KubeConfig();
   if (input.inCluster) {
+    // Plugin workers get a minimal env without the KUBERNETES_SERVICE_* vars, so
+    // loadFromCluster would build "https://undefined:undefined". Fall back to the
+    // API server's in-cluster DNS name.
+    process.env.KUBERNETES_SERVICE_HOST ||= "kubernetes.default.svc";
+    process.env.KUBERNETES_SERVICE_PORT ||= "443";
     kc.loadFromCluster();
     return kc;
   }

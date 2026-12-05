@@ -32,7 +32,7 @@ jobs:
           build-args: |
             CLOUD_BUNDLED_PLUGINS=kubernetes
           tags: |
-            ghcr.io/jakehulberg/paperclip:2026.1202.0-k8s
+            ghcr.io/jakehulberg/paperclip:2026.1202.0-k8s-${{ github.run_number }}
             ghcr.io/jakehulberg/paperclip:sha-${{ github.sha }}
           push: true
 
