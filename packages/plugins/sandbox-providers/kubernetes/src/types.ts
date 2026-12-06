@@ -115,4 +115,6 @@ export interface KubernetesLeaseMetadata {
    * sync may be used when the worker advertises the verbs.
    */
   nativeFileSyncUnsupported?: boolean;
+  /** The pod's workspace dir: native file sync confines every path to it. */
+  remoteCwd?: string;
 }

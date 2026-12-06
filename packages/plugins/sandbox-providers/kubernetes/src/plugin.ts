@@ -474,6 +474,9 @@ const plugin = definePlugin({
       // exposes one. Flag the job backend so the server keeps the base64 fallback
       // rather than routing its sync to a hook that would reject immediately.
       nativeFileSyncUnsupported: config.backend !== "sandbox-cr",
+      // File sync can run before realizeWorkspace records the cwd, so record the
+      // pod's /workspace mount (pod-spec-builder) here too.
+      remoteCwd: "/workspace",
     };
 
     return {
@@ -556,6 +559,9 @@ const plugin = definePlugin({
       // See acquireLease: only the sandbox-cr backend has a pod-exec channel for
       // native sync, so a resumed job lease must keep the base64 fallback.
       nativeFileSyncUnsupported: leaseBackend !== "sandbox-cr",
+      // File sync can run before realizeWorkspace records the cwd, so record the
+      // pod's /workspace mount (pod-spec-builder) here too.
+      remoteCwd: "/workspace",
     };
 
     return {
