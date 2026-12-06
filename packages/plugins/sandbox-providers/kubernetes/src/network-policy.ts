@@ -17,6 +17,17 @@ export interface BuildNetworkPolicyInput {
   podSelector?: Record<string, string>;
   includeBaseRules?: boolean;
   ownerReferences?: Record<string, unknown>[];
+  /**
+   * When set, agent pods reach the internet only through the Agent Vault proxy:
+   * the public-IPv4 fallback is dropped and egress to the proxy and Infisical
+   * namespaces is added.
+   */
+  agentVault?: {
+    proxyNamespace: string;
+    proxyPort: number;
+    infisicalNamespace: string;
+    infisicalPort: number;
+  } | null;
 }
 
 /**
@@ -100,6 +111,18 @@ export function buildNetworkPolicyManifests(input: BuildNetworkPolicyInput): Rec
         ...input.egressAllowCidrs.map((cidr) => ({
           to: [{ ipBlock: { cidr } }],
         })),
+        ...(input.agentVault
+          ? [
+              {
+                to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": input.agentVault.proxyNamespace } } }],
+                ports: [{ protocol: "TCP", port: input.agentVault.proxyPort }],
+              },
+              {
+                to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": input.agentVault.infisicalNamespace } } }],
+                ports: [{ protocol: "TCP", port: input.agentVault.infisicalPort }],
+              },
+            ]
+          : []),
         // Standard-NetworkPolicy fallback for FQDN-based egress. If the
         // adapter requires FQDNs (e.g. api.anthropic.com) and the
         // operator didn't supply explicit CIDRs, allow public IPv4 with
@@ -108,7 +131,8 @@ export function buildNetworkPolicyManifests(input: BuildNetworkPolicyInput): Rec
         // the box for cloud LLM APIs without inadvertently exposing
         // cluster internals or link-local metadata endpoints. Operators
         // who want exact FQDN enforcement should use `egressMode: "cilium"`.
-        ...(input.egressAllowCidrs.length === 0 &&
+        ...(!input.agentVault &&
+          input.egressAllowCidrs.length === 0 &&
           (input.egressAllowFqdns?.length ?? 0) > 0
           ? [
               {

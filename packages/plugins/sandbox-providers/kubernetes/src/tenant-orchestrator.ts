@@ -1,5 +1,5 @@
 import type { KubeClients } from "./kube-client.js";
-import { buildNetworkPolicyManifests } from "./network-policy.js";
+import { buildNetworkPolicyManifests, type BuildNetworkPolicyInput } from "./network-policy.js";
 import { buildCiliumNetworkPolicyManifest } from "./cilium-network-policy.js";
 
 export interface EnsureTenantInput {
@@ -10,6 +10,7 @@ export interface EnsureTenantInput {
   egressMode: "standard" | "cilium";
   egressAllowFqdns: string[];
   egressAllowCidrs: string[];
+  agentVault?: BuildNetworkPolicyInput["agentVault"];
   resourceQuota: {
     pods: string;
     requestsCpu: string;
@@ -212,6 +213,7 @@ async function ensureNetworkPolicies(clients: KubeClients, input: EnsureTenantIn
     paperclipServerNamespace: input.paperclipServerNamespace,
     egressAllowCidrs: input.egressAllowCidrs,
     egressAllowFqdns: input.egressAllowFqdns,
+    agentVault: input.agentVault,
   });
 
   await ensureNetworkPolicy(clients, input.namespace, denyAll);

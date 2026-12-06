@@ -68,6 +68,22 @@ export const kubernetesProviderConfigSchema = z
      *   installed, or when you need stable (non-alpha) k8s APIs.
      */
     backend: z.enum(["sandbox-cr", "job"]).default("sandbox-cr"),
+
+    /**
+     * Infisical Agent Vault. When identity, bundle and CA fingerprint are all set,
+     * each Sandbox pod gets a `session` sidecar that logs in with Kubernetes Auth
+     * (the tenant ServiceAccount), opens a session on the access bundle and writes
+     * the proxy settings to /session/env. Every exec sources that file, and agent
+     * egress narrows to DNS, paperclip-server, the proxy and Infisical.
+     */
+    agentVaultIdentityId: z.string().optional(),
+    agentVaultAccessBundle: z.string().optional(),
+    agentVaultCaFingerprint: z.string().optional(),
+    /** The Infisical project holding the access bundle; needed when the identity can't infer it. */
+    agentVaultProjectId: z.string().optional(),
+    agentVaultInfisicalUrl: z.string().url().default("http://infisical.infisical.svc.cluster.local:8080"),
+    agentVaultProxyAddr: z.string().regex(/^[a-z0-9.-]+:[0-9]+$/, "Expected <host>:<port>").default("agent-vault-proxy.agent-vault.svc.cluster.local:17323"),
+    agentVaultImage: z.string().default("infisical/cli:0.45.17"),
   })
   .refine(
     (cfg) => cfg.inCluster || cfg.kubeconfig,
@@ -78,6 +94,54 @@ export const kubernetesProviderConfigSchema = z
   );
 
 export type KubernetesProviderConfig = z.infer<typeof kubernetesProviderConfigSchema>;
+
+export interface AgentVaultSettings {
+  identityId: string;
+  accessBundle: string;
+  caFingerprint: string;
+  projectId: string | null;
+  infisicalUrl: string;
+  proxyAddr: string;
+  image: string;
+  /** Namespaces and ports the agent pods need egress to, from the service DNS names. */
+  proxyNamespace: string;
+  proxyPort: number;
+  infisicalNamespace: string;
+  infisicalPort: number;
+}
+
+// "<svc>.<namespace>[.svc...]" -> namespace. Agent Vault egress rules select by
+// namespace, so the proxy and Infisical must be addressed by in-cluster DNS name.
+function serviceNamespace(host: string, field: string): string {
+  const parts = host.split(".");
+  if (parts.length < 2 || !parts[1]) {
+    throw new Error(`${field} must use an in-cluster service name (<svc>.<namespace>...), got ${host}`);
+  }
+  return parts[1];
+}
+
+/** The Agent Vault settings, or null when the environment doesn't configure it. */
+export function resolveAgentVault(cfg: KubernetesProviderConfig): AgentVaultSettings | null {
+  const identityId = cfg.agentVaultIdentityId?.trim();
+  const accessBundle = cfg.agentVaultAccessBundle?.trim();
+  const caFingerprint = cfg.agentVaultCaFingerprint?.trim();
+  if (!identityId || !accessBundle || !caFingerprint) return null;
+  const [proxyHost, proxyPort] = cfg.agentVaultProxyAddr.split(":");
+  const infisical = new URL(cfg.agentVaultInfisicalUrl);
+  return {
+    identityId,
+    accessBundle,
+    caFingerprint,
+    projectId: cfg.agentVaultProjectId?.trim() || null,
+    infisicalUrl: cfg.agentVaultInfisicalUrl,
+    proxyAddr: cfg.agentVaultProxyAddr,
+    image: cfg.agentVaultImage,
+    proxyNamespace: serviceNamespace(proxyHost, "agentVaultProxyAddr"),
+    proxyPort: Number(proxyPort),
+    infisicalNamespace: serviceNamespace(infisical.hostname, "agentVaultInfisicalUrl"),
+    infisicalPort: Number(infisical.port || (infisical.protocol === "https:" ? 443 : 80)),
+  };
+}
 
 export function parseKubernetesProviderConfig(input: unknown): KubernetesProviderConfig {
   return kubernetesProviderConfigSchema.parse(input);
@@ -117,4 +181,6 @@ export interface KubernetesLeaseMetadata {
   nativeFileSyncUnsupported?: boolean;
   /** The pod's workspace dir: native file sync confines every path to it. */
   remoteCwd?: string;
+  /** True when the pod has the Agent Vault session sidecar and /session/env. */
+  agentVault?: boolean;
 }

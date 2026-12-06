@@ -20,6 +20,7 @@ import type {
 } from "@paperclipai/plugin-sdk";
 import {
   kubernetesProviderConfigSchema,
+  resolveAgentVault,
   type KubernetesProviderConfig,
   type KubernetesLeaseMetadata,
 } from "./types.js";
@@ -340,6 +341,8 @@ const plugin = definePlugin({
     // Ensure the tenant namespace and all its RBAC / network policy resources
     // exist before we try to create the Job.
     const adapterDefaults = getAdapterDefaults(effectiveAdapterType, config.adapters);
+    // The session sidecar runs only in Sandbox pods; the job backend has no exec.
+    const agentVault = config.backend === "sandbox-cr" ? resolveAgentVault(config) : null;
 
     await ensureTenant(clients, {
       namespace,
@@ -349,6 +352,7 @@ const plugin = definePlugin({
       egressMode: config.egressMode,
       egressAllowFqdns: [...adapterDefaults.allowFqdns, ...config.egressAllowFqdns],
       egressAllowCidrs: config.egressAllowCidrs,
+      agentVault,
       resourceQuota: DEFAULT_RESOURCE_QUOTA,
     });
 
@@ -392,6 +396,7 @@ const plugin = definePlugin({
           resources: config.defaultResources ?? {},
           runtimeClassName: config.runtimeClassName,
           imagePullSecrets: config.imagePullSecrets,
+          agentVault,
         })
       : buildJobManifest({
           namespace,
@@ -477,6 +482,8 @@ const plugin = definePlugin({
       // File sync can run before realizeWorkspace records the cwd, so record the
       // pod's /workspace mount (pod-spec-builder) here too.
       remoteCwd: "/workspace",
+      // Execs source /session/env only in pods built with the session sidecar.
+      agentVault: agentVault !== null,
     };
 
     return {
@@ -562,6 +569,7 @@ const plugin = definePlugin({
       // File sync can run before realizeWorkspace records the cwd, so record the
       // pod's /workspace mount (pod-spec-builder) here too.
       remoteCwd: "/workspace",
+      agentVault: params.leaseMetadata?.agentVault === true,
     };
 
     return {
@@ -904,7 +912,9 @@ const plugin = definePlugin({
       // OpenCode config, plus helper settings like small_model/provider routing) never
       // reaches the harness, which falls back to its in-image HOME config -> wrong or
       // partial behaviour.
-      const execCommand = wrapCommandWithEnv(baseExecCommand, params.env);
+      const execCommand = wrapCommandWithEnv(baseExecCommand, params.env, {
+        agentVault: lease.metadata?.agentVault === true,
+      });
 
       // Remaining share of the caller's budget after the readiness wait (floor
       // of 5s so an exec attempt is still made when readiness consumed most of

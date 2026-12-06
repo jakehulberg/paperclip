@@ -10,3 +10,14 @@ USER 1000:1000
 
 # Verify the CLI is on PATH for the shim's exec.LookPath
 RUN command -v codex >/dev/null 2>&1 || (echo "codex not on PATH"; exit 1)
+
+# homelab: system-wide Codex config. Paperclip builds a fresh CODEX_HOME per run and
+# rejects -c overrides on agents with a managed AI login, so MCP servers go here.
+# GitHub's MCP server carries no token: the sandbox reaches it through the Agent
+# Vault proxy, which adds the GitHub credential.
+USER root
+RUN mkdir -p /etc/codex && printf '%s\n' \
+    '[mcp_servers.github]' \
+    'url = "https://api.githubcopilot.com/mcp/"' \
+    > /etc/codex/config.toml
+USER 1000:1000

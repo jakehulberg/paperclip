@@ -102,6 +102,35 @@ const manifest: PaperclipPluginManifestV1 = {
             description:
               "The adapter type that Jobs in this environment will run (e.g. `claude_local`, `codex_local`). Defaults to `claude_local`. Each environment is bound to one adapter; create multiple environments for different adapters.",
           },
+          agentVaultIdentityId: {
+            type: "string",
+            description:
+              "Agent Vault: the Infisical machine identity (Kubernetes Auth, bound to ServiceAccount paperclip-tenant-sa) that sandbox pods log in as. Set this, the access bundle and the CA fingerprint to route agent traffic through the Agent Vault proxy.",
+          },
+          agentVaultAccessBundle: {
+            type: "string",
+            description: "Agent Vault: the access bundle each sandbox opens a session on.",
+          },
+          agentVaultCaFingerprint: {
+            type: "string",
+            description: "Agent Vault: the proxy CA's SHA256 fingerprint, from the proxy's startup log. Sessions refuse any other CA.",
+          },
+          agentVaultProjectId: {
+            type: "string",
+            description: "Agent Vault: the Infisical project ID that holds the access bundle.",
+          },
+          agentVaultInfisicalUrl: {
+            type: "string",
+            description: "Agent Vault: in-cluster Infisical URL (default: http://infisical.infisical.svc.cluster.local:8080).",
+          },
+          agentVaultProxyAddr: {
+            type: "string",
+            description: "Agent Vault: proxy host:port (default: agent-vault-proxy.agent-vault.svc.cluster.local:17323).",
+          },
+          agentVaultImage: {
+            type: "string",
+            description: "Agent Vault: image for the session sidecar (default: infisical/cli:0.45.17).",
+          },
           backend: {
             type: "string",
             enum: ["sandbox-cr", "job"],

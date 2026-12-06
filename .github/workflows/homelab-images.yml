@@ -52,7 +52,7 @@ jobs:
       - name: Build agent runtime images
         env:
           REGISTRY: ghcr.io/jakehulberg
-          VERSION: v1
+          VERSION: v2
         run: |
           docker buildx bake -f docker/agent-runtime/buildx-bake.hcl base codex claude \
             --set '*.platform=linux/arm64' --push

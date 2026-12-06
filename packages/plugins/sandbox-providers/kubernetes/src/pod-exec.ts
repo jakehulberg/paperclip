@@ -44,15 +44,21 @@ export function shQuote(segment: string): string {
 export function wrapCommandWithEnv(
   command: string[],
   env: Record<string, string> | undefined | null,
+  options: { agentVault?: boolean } = {},
 ): string[] {
   const entries = Object.entries(env && typeof env === "object" ? env : {}).filter(
     ([key, value]) =>
       typeof value === "string" && key !== "PATH" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key),
   );
-  if (entries.length === 0) return command;
+  if (entries.length === 0 && !options.agentVault) return command;
   const exports = entries.map(([k, v]) => `export ${k}=${shQuote(v)};`).join(" ");
-  return ["/bin/sh", "-c", `${exports} exec ${command.map(shQuote).join(" ")}`];
+  return ["/bin/sh", "-c", `${options.agentVault ? AGENT_VAULT_PREAMBLE : ""}${exports} exec ${command.map(shQuote).join(" ")}`];
 }
+
+// Load the Agent Vault proxy settings the session sidecar wrote, and keep
+// in-cluster traffic (paperclip-server callbacks) off the proxy.
+export const AGENT_VAULT_PREAMBLE =
+  `. /session/env; export NO_PROXY="\${NO_PROXY:+\$NO_PROXY,}.svc,.cluster.local,localhost,127.0.0.1"; export no_proxy="\$NO_PROXY";`;
 
 export async function execInPod(
   kc: KubeConfig,

@@ -17,7 +17,7 @@ const REGISTRY: Record<string, AdapterDefaults> = {
     probeCommand: ["claude", "--version"],
   },
   codex_local: {
-    runtimeImage: "ghcr.io/paperclipai/agent-runtime-codex:v1",
+    runtimeImage: "ghcr.io/paperclipai/agent-runtime-codex:v2",
     envKeys: ["OPENAI_API_KEY"],
     allowFqdns: ["api.openai.com"],
     probeCommand: ["codex", "--version"],

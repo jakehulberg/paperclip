@@ -37,7 +37,89 @@ export interface BuildSandboxCrManifestInput {
    * supported versions, so only this string changes.
    */
   apiVersion: string;
+  /** Adds the Agent Vault session sidecar (see resolveAgentVault). */
+  agentVault?: AgentVaultSettings | null;
 }
+
+// Logs in with Kubernetes Auth, opens an Agent Vault session and writes the proxy
+// settings to /session/env as shell exports. The session lives as long as this
+// process, so deleting the pod revokes it.
+const SESSION_SCRIPT = `set -e
+export INFISICAL_TOKEN="$(infisical login --method=kubernetes \\
+  --machine-identity-id="$IDENTITY_ID" \\
+  --service-account-token-path=/var/run/infisical/token \\
+  --domain="$INFISICAL_URL" --plain --silent)"
+exec infisical agent-vault run --domain="$INFISICAL_URL" \\
+  --access-bundle "$ACCESS_BUNDLE" --proxy "$PROXY_ADDR" \\
+  --ca-fingerprint "$CA_FINGERPRINT" \\
+  --ttl 8h --ca-file /session/ca.pem -- sh -c '
+  env | grep -E "^(HTTPS_PROXY|HTTP_PROXY|https_proxy|http_proxy|NO_PROXY|no_proxy|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|GIT_SSL_CAINFO)=" \\
+    | awk "{ k=\\$0; sub(/=.*/, \\"\\", k); v=\\$0; sub(/^[^=]*=/, \\"\\", v); printf \\"export %s=\\\\047%s\\\\047\\\\n\\", k, v }" \\
+    > /session/env.tmp
+  mv /session/env.tmp /session/env
+  trap "exit 0" TERM
+  while :; do sleep 3600 & wait $!; done'
+`;
+
+function sessionSidecar(av: AgentVaultSettings): Record<string, unknown> {
+  return {
+    name: "session",
+    image: av.image,
+    imagePullPolicy: "IfNotPresent",
+    // Native sidecar: the agent container starts only after the startup probe
+    // sees /session/env.
+    restartPolicy: "Always",
+    command: ["sh", "-c", SESSION_SCRIPT],
+    env: [
+      { name: "HOME", value: "/tmp" },
+      { name: "INFISICAL_URL", value: av.infisicalUrl },
+      { name: "IDENTITY_ID", value: av.identityId },
+      { name: "ACCESS_BUNDLE", value: av.accessBundle },
+      { name: "PROXY_ADDR", value: av.proxyAddr },
+      { name: "CA_FINGERPRINT", value: av.caFingerprint },
+      ...(av.projectId ? [{ name: "INFISICAL_AGENT_VAULT_PROJECT_ID", value: av.projectId }] : []),
+    ],
+    startupProbe: {
+      exec: { command: ["test", "-f", "/session/env"] },
+      periodSeconds: 1,
+      failureThreshold: 90,
+    },
+    securityContext: {
+      runAsNonRoot: true,
+      runAsUser: 1000,
+      runAsGroup: 1000,
+      readOnlyRootFilesystem: true,
+      allowPrivilegeEscalation: false,
+      capabilities: { drop: ["ALL"] },
+    },
+    // The tenant LimitRange (tenant-orchestrator) sets a 100m / 128Mi minimum.
+    resources: {
+      requests: { cpu: "100m", memory: "128Mi" },
+      limits: { cpu: "200m", memory: "128Mi" },
+    },
+    volumeMounts: [
+      { name: "infisical-token", mountPath: "/var/run/infisical", readOnly: true },
+      { name: "session", mountPath: "/session" },
+      { name: "session-tmp", mountPath: "/tmp" },
+    ],
+  };
+}
+
+function sessionVolumes(): Record<string, unknown>[] {
+  return [
+    // Audience "infisical": useless against the Kubernetes API.
+    {
+      name: "infisical-token",
+      projected: {
+        sources: [{ serviceAccountToken: { path: "token", audience: "infisical", expirationSeconds: 600 } }],
+      },
+    },
+    { name: "session", emptyDir: { medium: "Memory", sizeLimit: "1Mi" } },
+    { name: "session-tmp", emptyDir: { sizeLimit: "64Mi" } },
+  ];
+}
+
+import type { AgentVaultSettings } from "./types.js";
 
 export function buildSandboxCrManifest(
   input: BuildSandboxCrManifestInput,
@@ -80,6 +162,7 @@ export function buildSandboxCrManifest(
                 })),
               }
             : {}),
+          ...(input.agentVault ? { initContainers: [sessionSidecar(input.agentVault)] } : {}),
           securityContext: {
             runAsNonRoot: true,
             runAsUser: 1000,
@@ -132,6 +215,9 @@ export function buildSandboxCrManifest(
                 { name: "home", mountPath: "/home/paperclip" },
                 { name: "cache", mountPath: "/home/paperclip/.cache" },
                 { name: "tmp", mountPath: "/tmp" },
+                ...(input.agentVault
+                  ? [{ name: "session", mountPath: "/session", readOnly: true }]
+                  : []),
               ],
             },
           ],
@@ -140,6 +226,7 @@ export function buildSandboxCrManifest(
             { name: "home", emptyDir: { sizeLimit: "1Gi" } },
             { name: "cache", emptyDir: { sizeLimit: "1Gi" } },
             { name: "tmp", emptyDir: { sizeLimit: "2Gi" } },
+            ...(input.agentVault ? sessionVolumes() : []),
           ],
         },
       },
